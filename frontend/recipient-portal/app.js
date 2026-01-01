@@ -1,0 +1,1161 @@
+// Recipient Portal - React Application
+const { useState, useContext, createContext, useEffect } = React;
+
+// ============= MOCK DATA =============
+const MOCK_DATA = {
+  preLoginStats: {
+    totalItemsAvailable: 487,
+    activeDonors: 1250,
+    recipientsHelped: 3200,
+    partnerInstitutions: 156
+  },
+
+  testimonials: [
+    {
+      id: 1,
+      message: "The laptop I received helped me complete my online classes during lockdown. Forever grateful to the donors!",
+      author: "Rahul Kumar",
+      role: "Class 12 Student"
+    },
+    {
+      id: 2,
+      message: "The textbooks and study materials changed my academic journey. Now I'm preparing for engineering entrance!",
+      author: "Priya Singh",
+      role: "College Student"
+    },
+    {
+      id: 3,
+      message: "Winter clothes for my children came at the perfect time. Thank you to all generous donors!",
+      author: "Sunita Devi",
+      role: "Parent/Guardian"
+    }
+  ]
+};
+
+// ============= AUTH CONTEXT =============
+const AuthContext = createContext();
+
+const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    const userData = window.sessionUser;
+    if (userData) {
+      setUser(userData);
+      setIsAuthenticated(true);
+    }
+  }, []);
+
+  const login = async (email, password) => {
+    try {
+      const response = await fetch('http://localhost:3000/api/recipient/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: email })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const userData = {
+          id: data.recipient_id,
+          name: data.name,
+          email: data.email,
+          phone: data.phone,
+          registrationDate: data.registrationDate
+        };
+        setUser(userData);
+        setIsAuthenticated(true);
+        window.sessionUser = userData;
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Login error:', error);
+      return false;
+    }
+  };
+
+  const register = async (userData) => {
+    try {
+      const response = await fetch('http://localhost:3000/api/recipient/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: userData.name,
+          age: parseInt(userData.age) || 15,
+          gender: userData.gender || 'Other',
+          guardian_name: userData.guardianName || 'Guardian',
+          guardian_contact: userData.phone,
+          address: userData.address || 'Not provided',
+          needs_description: userData.needs || ''
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const newUser = {
+          id: data.recipient_id,
+          name: userData.name,
+          email: userData.phone,
+          phone: userData.phone,
+          registrationDate: new Date().toISOString().split('T')[0]
+        };
+        setUser(newUser);
+        setIsAuthenticated(true);
+        window.sessionUser = newUser;
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Registration error:', error);
+      return false;
+    }
+  };
+
+  const logout = () => {
+    setUser(null);
+    setIsAuthenticated(false);
+    window.sessionUser = null;
+  };
+
+  return React.createElement(
+    AuthContext.Provider,
+    { value: { user, isAuthenticated, login, register, logout } },
+    children
+  );
+};
+
+// ============= MAIN APP COMPONENT =============
+function RecipientPortal() {
+  const [currentPage, setCurrentPage] = useState('landing');
+  const [theme, setTheme] = useState('light');
+  const { isAuthenticated, logout } = useContext(AuthContext);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-color-scheme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(theme === 'light' ? 'dark' : 'light');
+  };
+
+  if (!isAuthenticated) {
+    if (currentPage === 'login') {
+      return React.createElement(LoginPage, { setCurrentPage, toggleTheme, theme });
+    }
+    if (currentPage === 'register') {
+      return React.createElement(RegisterPage, { setCurrentPage, toggleTheme, theme });
+    }
+    return React.createElement(LandingPage, { setCurrentPage, toggleTheme, theme });
+  }
+
+  return React.createElement(
+    'div',
+    { style: { display: 'flex', minHeight: '100vh', backgroundColor: 'var(--color-background)' } },
+    React.createElement(Sidebar, { currentPage, setCurrentPage, logout }),
+    React.createElement(
+      'main',
+      { style: { flex: 1 } },
+      React.createElement(Header, { toggleTheme, theme }),
+      React.createElement(
+        'div',
+        { style: { padding: '24px' } },
+        currentPage === 'dashboard' && React.createElement(Dashboard),
+        currentPage === 'browse' && React.createElement(BrowseItems),
+        currentPage === 'requests' && React.createElement(MyRequests),
+        currentPage === 'received' && React.createElement(ReceivedItems),
+        currentPage === 'profile' && React.createElement(ProfileSettings)
+      )
+    )
+  );
+}
+
+// ============= LANDING PAGE =============
+function LandingPage({ setCurrentPage, toggleTheme, theme }) {
+  const [stats, setStats] = useState({ totalItemsAvailable: 0, activeDonors: 0, recipientsHelped: 0, partnerInstitutions: 0 });
+  const [testimonials, setTestimonials] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [statsResponse, testimonialsResponse] = await Promise.all([
+          fetch('http://localhost:3000/api/public/stats'),
+          fetch('http://localhost:3000/api/public/testimonials')
+        ]);
+
+        if (statsResponse.ok) {
+          const statsData = await statsResponse.json();
+          setStats(statsData);
+        }
+
+        if (testimonialsResponse.ok) {
+          const testimonialsData = await testimonialsResponse.json();
+          setTestimonials(testimonialsData.testimonials);
+        }
+      } catch (error) {
+        console.error("Error fetching landing page data:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
+
+  return React.createElement(
+    'div',
+    { className: 'landing-page', style: { minHeight: '100vh', backgroundColor: 'var(--color-background)' } },
+    React.createElement(
+      'header',
+      { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px' } },
+      React.createElement('h1', { style: { margin: 0, color: 'var(--color-primary)' } }, 'Recipient Portal'),
+      React.createElement(
+        'div',
+        { style: { display: 'flex', gap: '12px' } },
+        React.createElement('button', { className: 'btn btn--secondary', onClick: toggleTheme }, theme === 'light' ? '🌙 Dark' : '☀️ Light'),
+        React.createElement('button', { className: 'btn btn--primary', onClick: () => setCurrentPage('login') }, 'Login')
+      )
+    ),
+    React.createElement(
+      'div',
+      { style: { padding: '60px 24px', textAlign: 'center', maxWidth: '1200px', margin: '0 auto' } },
+      React.createElement('h2', { style: { fontSize: '48px', marginBottom: '16px' } }, 'Access Resources That Change Lives'),
+      React.createElement('p', { style: { fontSize: '18px', color: 'var(--color-text-secondary)', marginBottom: '40px' } }, 'Request items donated by generous donors and improve your life'),
+      React.createElement(
+        'div',
+        { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px', margin: '40px 0' } },
+        React.createElement(
+          'div',
+          { className: 'card', style: { textAlign: 'center', padding: '24px' } },
+          React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0' } }, stats.totalItemsAvailable),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'Items Available')
+        ),
+        React.createElement(
+          'div',
+          { className: 'card', style: { textAlign: 'center', padding: '24px' } },
+          React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0' } }, stats.activeDonors),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'Active Donors')
+        ),
+        React.createElement(
+          'div',
+          { className: 'card', style: { textAlign: 'center', padding: '24px' } },
+          React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0' } }, stats.recipientsHelped),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'Recipients Helped')
+        ),
+        React.createElement(
+          'div',
+          { className: 'card', style: { textAlign: 'center', padding: '24px' } },
+          React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0' } }, stats.partnerInstitutions),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'Partner Institutions')
+        )
+      ),
+      React.createElement(
+        'div',
+        { style: { margin: '40px 0' } },
+        React.createElement('h3', { style: { fontSize: '28px', marginBottom: '24px' } }, 'Success Stories'),
+        React.createElement(
+          'div',
+          { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px' } },
+          testimonials.map(testimonial =>
+            React.createElement(
+              'div',
+              { key: testimonial.id, className: 'card', style: { padding: '24px', textAlign: 'left' } },
+              React.createElement('p', { style: { fontStyle: 'italic', marginBottom: '16px' } }, `"${testimonial.message}"`),
+              React.createElement('p', { style: { fontWeight: 'bold', margin: '0 0 4px 0' } }, testimonial.author),
+              React.createElement('p', { style: { color: 'var(--color-text-secondary)', margin: 0 } }, testimonial.role)
+            )
+          )
+        )
+      ),
+      React.createElement(
+        'div',
+        { style: { margin: '40px 0' } },
+        React.createElement('button', { className: 'btn btn--primary btn--lg', onClick: () => setCurrentPage('register'), style: { marginRight: '12px' } }, 'Request Resources'),
+        React.createElement('button', { className: 'btn btn--secondary btn--lg', onClick: () => setCurrentPage('login') }, 'Login')
+      )
+    )
+  );
+}
+
+// ============= LOGIN PAGE =============
+function LoginPage({ setCurrentPage, toggleTheme, theme }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const { login } = useContext(AuthContext);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!email) {
+      setError('Phone number or ID is required');
+      return;
+    }
+    const success = await login(email, password);
+    if (success) {
+      setCurrentPage('dashboard');
+    } else {
+      setError('Invalid credentials');
+    }
+  };
+
+  return React.createElement(
+    'div',
+    { style: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--color-background)', padding: '24px' } },
+    React.createElement(
+      'div',
+      { style: { maxWidth: '400px', width: '100%' } },
+      React.createElement(
+        'div',
+        { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' } },
+        React.createElement('h1', { style: { margin: 0, fontSize: '28px', color: 'var(--color-primary)' } }, 'Login'),
+        React.createElement('button', { className: 'btn btn--secondary', onClick: toggleTheme }, theme === 'light' ? '🌙' : '☀️')
+      ),
+      React.createElement(
+        'div',
+        { className: 'card', style: { padding: '32px' } },
+        React.createElement(
+          'form',
+          { onSubmit: handleLogin },
+          error && React.createElement('div', { style: { color: 'var(--color-error)', marginBottom: '16px', padding: '12px', backgroundColor: 'rgba(192, 21, 47, 0.1)', borderRadius: '6px' } }, error),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Email or Phone'),
+            React.createElement('input', { type: 'text', className: 'form-control', value: email, onChange: (e) => setEmail(e.target.value), placeholder: 'Enter your email or phone' })
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '24px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Password'),
+            React.createElement('input', { type: 'password', className: 'form-control', value: password, onChange: (e) => setPassword(e.target.value), placeholder: 'Enter your password' })
+          ),
+          React.createElement('button', { type: 'submit', className: 'btn btn--primary btn--full-width', style: { marginBottom: '16px' } }, 'Login'),
+          React.createElement(
+            'p',
+            { style: { textAlign: 'center', color: 'var(--color-text-secondary)' } },
+            'Don\'t have an account? ',
+            React.createElement('button', { type: 'button', className: 'btn btn--outline', style: { padding: 0, border: 'none', color: 'var(--color-primary)', cursor: 'pointer', textDecoration: 'underline' }, onClick: () => setCurrentPage('register') }, 'Register here')
+          ),
+          React.createElement(
+            'p',
+            { style: { textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: '12px', marginTop: '16px' } },
+            'Demo: recipient@example.com / password123'
+          )
+        )
+      )
+    )
+  );
+}
+
+// ============= REGISTER PAGE =============
+function RegisterPage({ setCurrentPage, toggleTheme, theme }) {
+  const [formData, setFormData] = useState({ name: '', email: '', phone: '' });
+  const [errors, setErrors] = useState({});
+  const { register } = useContext(AuthContext);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors(prev => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+    if (!formData.name || formData.name.length < 3) newErrors.name = 'Name must be at least 3 characters';
+    if (!formData.email || !/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = 'Valid email is required';
+    if (!formData.phone || !/^\+?91?[0-9]{10}$/.test(formData.phone.replace(/\s/g, ''))) newErrors.phone = 'Valid phone is required';
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    if (validateForm()) {
+      const success = await register({ ...formData, password: 'password123' });
+      if (success) {
+        setCurrentPage('dashboard');
+      }
+    }
+  };
+
+  return React.createElement(
+    'div',
+    { style: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--color-background)', padding: '24px' } },
+    React.createElement(
+      'div',
+      { style: { maxWidth: '400px', width: '100%' } },
+      React.createElement(
+        'div',
+        { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' } },
+        React.createElement('h1', { style: { margin: 0, fontSize: '28px', color: 'var(--color-primary)' } }, 'Register'),
+        React.createElement('button', { className: 'btn btn--secondary', onClick: toggleTheme }, theme === 'light' ? '🌙' : '☀️')
+      ),
+      React.createElement(
+        'div',
+        { className: 'card', style: { padding: '32px' } },
+        React.createElement(
+          'form',
+          { onSubmit: handleRegister },
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Full Name'),
+            React.createElement('input', { type: 'text', name: 'name', className: 'form-control', value: formData.name, onChange: handleChange, placeholder: 'Enter your full name' }),
+            errors.name && React.createElement('p', { style: { color: 'var(--color-error)', fontSize: '12px', marginTop: '4px' } }, errors.name)
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Email'),
+            React.createElement('input', { type: 'email', name: 'email', className: 'form-control', value: formData.email, onChange: handleChange, placeholder: 'Enter your email' }),
+            errors.email && React.createElement('p', { style: { color: 'var(--color-error)', fontSize: '12px', marginTop: '4px' } }, errors.email)
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '24px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Phone'),
+            React.createElement('input', { type: 'tel', name: 'phone', className: 'form-control', value: formData.phone, onChange: handleChange, placeholder: '+91 XXXXX XXXXX' }),
+            errors.phone && React.createElement('p', { style: { color: 'var(--color-error)', fontSize: '12px', marginTop: '4px' } }, errors.phone)
+          ),
+          React.createElement('button', { type: 'submit', className: 'btn btn--primary btn--full-width', style: { marginBottom: '16px' } }, 'Register'),
+          React.createElement(
+            'p',
+            { style: { textAlign: 'center', color: 'var(--color-text-secondary)' } },
+            'Already have an account? ',
+            React.createElement('button', { type: 'button', className: 'btn btn--outline', style: { padding: 0, border: 'none', color: 'var(--color-primary)', cursor: 'pointer', textDecoration: 'underline' }, onClick: () => setCurrentPage('login') }, 'Login here')
+          )
+        )
+      )
+    )
+  );
+}
+
+// ============= DASHBOARD =============
+function Dashboard() {
+  const { user } = useContext(AuthContext);
+  const [stats, setStats] = useState({ itemsReceived: 0, pendingRequests: 0, totalValue: 0 });
+  const [recentRequests, setRecentRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchDashboard = async () => {
+      try {
+        const [statsResponse, requestsResponse] = await Promise.all([
+          fetch(`http://localhost:3000/api/recipient/${user.id}/dashboard`),
+          fetch(`http://localhost:3000/api/recipient/${user.id}/requests`)
+        ]);
+
+        if (statsResponse.ok) {
+          const data = await statsResponse.json();
+          setStats({
+            itemsReceived: data.stats.itemsReceived || 0,
+            pendingRequests: data.stats.pendingRequests || 0,
+            totalValue: data.stats.totalValue || 0
+          });
+        }
+
+        if (requestsResponse.ok) {
+          const data = await requestsResponse.json();
+          setRecentRequests((data.requests || []).slice(0, 5));
+        }
+      } catch (error) {
+        console.error('Error fetching dashboard:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchDashboard();
+  }, [user.id]);
+
+  if (loading) {
+    return React.createElement('div', { style: { textAlign: 'center', padding: '48px' } }, 'Loading...');
+  }
+
+  const getStatusBadgeStyle = (status) => {
+    const baseStyle = { padding: '4px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: '500' };
+    switch(status) {
+      case 'pending': return { ...baseStyle, backgroundColor: '#FEF3C7', color: '#92400E' };
+      case 'approved': return { ...baseStyle, backgroundColor: '#D1FAE5', color: '#065F46' };
+      case 'rejected': return { ...baseStyle, backgroundColor: '#FEE2E2', color: '#991B1B' };
+      case 'fulfilled': return { ...baseStyle, backgroundColor: '#DBEAFE', color: '#1E40AF' };
+      default: return { ...baseStyle, backgroundColor: '#F3F4F6', color: '#1F2937' };
+    }
+  };
+
+  return React.createElement(
+    'div',
+    { style: { maxWidth: '1200px', margin: '0 auto' } },
+    React.createElement('h1', { style: { marginBottom: '24px' } }, `Welcome back, ${user.name}!`),
+    React.createElement(
+      'div',
+      { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px', marginBottom: '32px' } },
+      React.createElement(
+        'div',
+        { className: 'card', style: { padding: '24px', textAlign: 'center' } },
+        React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0', color: 'var(--color-primary)' } }, stats.itemsReceived),
+        React.createElement('p', { style: { color: 'var(--color-text-secondary)', margin: 0 } }, 'Items Received')
+      ),
+      React.createElement(
+        'div',
+        { className: 'card', style: { padding: '24px', textAlign: 'center' } },
+        React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0', color: 'var(--color-primary)' } }, stats.pendingRequests),
+        React.createElement('p', { style: { color: 'var(--color-text-secondary)', margin: 0 } }, 'Pending Requests')
+      ),
+       React.createElement(
+         'div',
+         { className: 'card', style: { padding: '24px', textAlign: 'center' } },
+         React.createElement('h3', { style: { fontSize: '32px', margin: '0 0 8px 0', color: 'var(--color-primary)' } }, `₹${parseFloat(stats.totalValue).toFixed(2)}`),
+         React.createElement('p', { style: { color: 'var(--color-text-secondary)', margin: 0 } }, 'Total Value Received')
+       )
+    ),
+    React.createElement(
+      'div',
+      { className: 'card', style: { padding: '24px' } },
+      React.createElement('h2', { style: { marginBottom: '16px', fontSize: '20px', fontWeight: '600' } }, 'Recent Request History'),
+      recentRequests.length > 0 ? React.createElement(
+        'div',
+        { style: { overflowX: 'auto' } },
+        React.createElement(
+          'table',
+          { style: { width: '100%', borderCollapse: 'collapse' } },
+          React.createElement(
+            'thead',
+            null,
+            React.createElement(
+              'tr',
+              { style: { borderBottom: '2px solid var(--color-card-border)' } },
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Request ID'),
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Item Name'),
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Category'),
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Quantity'),
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Request Date'),
+              React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600', color: 'var(--color-text-secondary)', fontSize: '14px' } }, 'Status')
+            )
+          ),
+          React.createElement(
+            'tbody',
+            null,
+            recentRequests.map(request =>
+              React.createElement(
+                'tr',
+                { key: request.request_id, style: { borderBottom: '1px solid var(--color-card-border)' } },
+                React.createElement('td', { style: { padding: '12px', color: 'var(--color-text-secondary)' } }, `#${request.request_id}`),
+                React.createElement('td', { style: { padding: '12px', fontWeight: '500' } }, request.item_name),
+                React.createElement('td', { style: { padding: '12px', textTransform: 'capitalize' } }, request.category),
+                React.createElement('td', { style: { padding: '12px' } }, request.quantity_requested || 1),
+                React.createElement('td', { style: { padding: '12px', color: 'var(--color-text-secondary)' } }, new Date(request.request_date).toLocaleDateString()),
+                React.createElement('td', { style: { padding: '12px' } },
+                  React.createElement('span', { style: getStatusBadgeStyle(request.request_status) }, request.request_status.toUpperCase())
+                )
+              )
+            )
+          )
+        )
+      ) : React.createElement(
+        'div',
+        { style: { textAlign: 'center', padding: '24px', color: 'var(--color-text-secondary)' } },
+        React.createElement('p', null, 'No requests yet. Browse items to make your first request!')
+      )
+    )
+  );
+}
+
+// ============= BROWSE ITEMS =============
+function BrowseItems() {
+  const { user } = useContext(AuthContext);
+  const [filters, setFilters] = useState({ category: '', condition: '', search: '' });
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [quantity, setQuantity] = useState(1);
+  const [showModal, setShowModal] = useState(false);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchItems = async () => {
+      try {
+        const response = await fetch('http://localhost:3000/api/items/available');
+        if (response.ok) {
+          const data = await response.json();
+          setItems(data.items || []);
+        }
+      } catch (error) {
+        console.error('Error fetching items:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchItems();
+  }, []);
+
+  const filteredItems = items.filter(item =>
+    (!filters.category || item.category === filters.category) &&
+    (!filters.condition || item.condition_status === filters.condition) &&
+    (!filters.search || item.item_name.toLowerCase().includes(filters.search.toLowerCase()))
+  );
+
+  const handleRequestItem = (item) => {
+    setSelectedItem(item);
+    setQuantity(1);
+    setShowModal(true);
+  };
+
+  const handleSubmitRequest = async () => {
+    try {
+      const response = await fetch('http://localhost:3000/api/recipient/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient_id: user.id,
+          item_id: selectedItem.item_id,
+          quantity: quantity
+        })
+      });
+      if (response.ok) {
+        setShowModal(false);
+        alert('Request submitted successfully!');
+      } else {
+        alert('Failed to submit request');
+      }
+    } catch (error) {
+      console.error('Error submitting request:', error);
+      alert('Error submitting request');
+    }
+  };
+
+  if (loading) {
+    return React.createElement('div', { style: { textAlign: 'center', padding: '48px' } }, 'Loading...');
+  }
+
+  return React.createElement(
+    'div',
+    { style: { maxWidth: '1200px', margin: '0 auto' } },
+    React.createElement('h1', { style: { marginBottom: '24px' } }, 'Browse Available Items'),
+    React.createElement(
+      'div',
+      { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '24px' } },
+      React.createElement(
+        'div',
+        null,
+        React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Category'),
+        React.createElement(
+          'select',
+          { className: 'form-control', value: filters.category, onChange: (e) => setFilters({ ...filters, category: e.target.value }) },
+          React.createElement('option', { value: '' }, 'All Categories'),
+          React.createElement('option', { value: 'Books' }, 'Books'),
+          React.createElement('option', { value: 'Electronics' }, 'Electronics'),
+          React.createElement('option', { value: 'Clothes' }, 'Clothes'),
+          React.createElement('option', { value: 'Stationery' }, 'Stationery'),
+          React.createElement('option', { value: 'Accessories' }, 'Accessories')
+        )
+      ),
+      React.createElement(
+        'div',
+        null,
+        React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Condition'),
+        React.createElement(
+          'select',
+          { className: 'form-control', value: filters.condition, onChange: (e) => setFilters({ ...filters, condition: e.target.value }) },
+          React.createElement('option', { value: '' }, 'All Conditions'),
+          React.createElement('option', { value: 'New' }, 'New'),
+          React.createElement('option', { value: 'Excellent' }, 'Excellent'),
+          React.createElement('option', { value: 'Good' }, 'Good'),
+          React.createElement('option', { value: 'Fair' }, 'Fair')
+        )
+      ),
+      React.createElement(
+        'div',
+        null,
+        React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Search'),
+        React.createElement('input', { type: 'text', className: 'form-control', placeholder: 'Search items...', value: filters.search, onChange: (e) => setFilters({ ...filters, search: e.target.value }) })
+      )
+    ),
+    filteredItems.length > 0 ? React.createElement(
+      'div',
+      { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' } },
+      filteredItems.map(item =>
+        React.createElement(
+          'div',
+          { key: item.item_id, className: 'card', style: { padding: '20px' } },
+          React.createElement('h3', { style: { margin: '0 0 8px 0', fontSize: '18px' } }, item.item_name),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)', fontSize: '14px' } }, `Category: ${item.category}`),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)', fontSize: '14px' } }, `Condition: ${item.condition_status}`),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)', fontSize: '14px' } }, `Value: ₹${item.estimated_value}`),
+          React.createElement('p', { style: { color: 'var(--color-text-secondary)', fontSize: '12px' } }, `Donor: ${item.donor_name || 'Anonymous'}`),
+          React.createElement('button', { className: 'btn btn--primary btn--full-width', style: { marginTop: '12px' }, onClick: () => handleRequestItem(item) }, 'Request Item')
+        )
+      )
+    ) : React.createElement(
+      'div',
+      { className: 'card', style: { padding: '48px', textAlign: 'center' } },
+      React.createElement('h2', { style: { marginBottom: '16px', color: 'var(--color-text-secondary)' } }, 'No Items Available'),
+      React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'There are currently no items matching your filters. Please check back later or try adjusting your filters.')
+    ),
+    showModal && React.createElement(
+      'div',
+      { className: 'modal-overlay', onClick: () => setShowModal(false) },
+      React.createElement(
+        'div',
+        { className: 'modal', onClick: (e) => e.stopPropagation() },
+        React.createElement(
+          'div',
+          { className: 'modal-header' },
+          React.createElement('h2', { className: 'modal-title' }, 'Request Item'),
+          React.createElement('button', { className: 'modal-close', onClick: () => setShowModal(false) }, '×')
+        ),
+        React.createElement(
+          'div',
+          { className: 'modal-body' },
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Item Name'),
+            React.createElement('input', { type: 'text', className: 'form-control', value: selectedItem.item_name, disabled: true })
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Category'),
+            React.createElement('input', { type: 'text', className: 'form-control', value: selectedItem.category, disabled: true })
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Quantity Required'),
+            React.createElement('input', { type: 'number', className: 'form-control', value: quantity, onChange: (e) => setQuantity(Math.min(selectedItem.quantity, Math.max(1, parseInt(e.target.value) || 1))), min: 1, max: selectedItem.quantity })
+          )
+        ),
+        React.createElement(
+          'div',
+          { className: 'modal-footer' },
+          React.createElement('button', { className: 'btn btn--secondary', onClick: () => setShowModal(false) }, 'Cancel'),
+          React.createElement('button', { className: 'btn btn--primary', onClick: handleSubmitRequest }, 'Submit Request')
+        )
+      )
+    )
+  );
+}
+
+// ============= MY REQUESTS =============
+function MyRequests() {
+  const { user } = useContext(AuthContext);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchRequests = async () => {
+    try {
+      const response = await fetch(`http://localhost:3000/api/recipient/${user.id}/requests`);
+      if (response.ok) {
+        const data = await response.json();
+        setRequests(data.requests || []);
+      }
+    } catch (error) {
+      console.error('Error fetching requests:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRequests();
+  }, [user.id]);
+
+  const handleCancelRequest = async (requestId) => {
+    try {
+      const response = await fetch(`http://localhost:3000/api/recipient/request/${requestId}`, {
+        method: 'DELETE'
+      });
+      if (response.ok) {
+        alert('Request cancelled');
+        fetchRequests();
+      }
+    } catch (error) {
+      console.error('Error cancelling request:', error);
+    }
+  };
+
+  if (loading) {
+    return React.createElement('div', { style: { textAlign: 'center', padding: '48px' } }, 'Loading...');
+  }
+
+  return React.createElement(
+    'div',
+    { style: { maxWidth: '1200px', margin: '0 auto' } },
+    React.createElement('h1', { style: { marginBottom: '24px' } }, 'My Requests'),
+    requests.length > 0 ? React.createElement(
+      'div',
+      { style: { overflowX: 'auto' } },
+      React.createElement(
+        'table',
+        { style: { width: '100%', borderCollapse: 'collapse' } },
+        React.createElement(
+          'thead',
+          null,
+          React.createElement(
+            'tr',
+            { style: { borderBottom: '1px solid var(--color-card-border)' } },
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Request ID'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Item Name'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Quantity'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Requested Date'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Status'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Actions')
+          )
+        ),
+        React.createElement(
+          'tbody',
+          null,
+          requests.map(request =>
+            React.createElement(
+              'tr',
+              { key: request.request_id, style: { borderBottom: '1px solid var(--color-card-border)' } },
+              React.createElement('td', { style: { padding: '12px' } }, request.request_id),
+              React.createElement('td', { style: { padding: '12px' } }, request.item_name),
+              React.createElement('td', { style: { padding: '12px' } }, request.quantity_requested || 1),
+              React.createElement('td', { style: { padding: '12px' } }, new Date(request.request_date).toLocaleDateString()),
+              React.createElement('td', { style: { padding: '12px' } },
+                React.createElement(
+                  'span',
+                  { style: { padding: '4px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: '600',
+                      backgroundColor: request.request_status === 'pending' ? 'rgba(251, 191, 36, 0.1)' :
+                        request.request_status === 'approved' ? 'rgba(16, 185, 129, 0.1)' :
+                        request.request_status === 'fulfilled' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(192, 21, 47, 0.1)',
+                      color: request.request_status === 'pending' ? '#d97706' :
+                        request.request_status === 'approved' ? '#059669' :
+                        request.request_status === 'fulfilled' ? '#2563eb' : '#dc2626'
+                    } },
+                  request.request_status.charAt(0).toUpperCase() + request.request_status.slice(1)
+                )
+              ),
+              React.createElement(
+                'td',
+                { style: { padding: '12px' } },
+                request.request_status === 'pending' && React.createElement('button', { className: 'btn btn--sm btn--secondary', onClick: () => handleCancelRequest(request.request_id) }, 'Cancel')
+              )
+            )
+          )
+        )
+      )
+    ) : React.createElement(
+      'div',
+      { className: 'card', style: { padding: '48px', textAlign: 'center' } },
+      React.createElement('h2', { style: { marginBottom: '16px', color: 'var(--color-text-secondary)' } }, 'No Requests Yet'),
+      React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'You haven\'t made any item requests yet. Browse available items to get started!')
+    )
+  );
+}
+
+// ============= RECEIVED ITEMS =============
+function ReceivedItems() {
+  const { user } = useContext(AuthContext);
+  const [distributions, setDistributions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [ratingItem, setRatingItem] = useState(null);
+  const [rating, setRating] = useState(5);
+  const [feedback, setFeedback] = useState('');
+  const [showModal, setShowModal] = useState(false);
+
+  const fetchDistributions = async () => {
+    try {
+      const response = await fetch(`http://localhost:3000/api/recipient/${user.id}/distributions`);
+      if (response.ok) {
+        const data = await response.json();
+        setDistributions(data.distributions || []);
+      }
+    } catch (error) {
+      console.error('Error fetching distributions:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDistributions();
+  }, [user.id]);
+
+  const handleSubmitRating = async () => {
+    if (ratingItem) {
+      try {
+        const response = await fetch(`http://localhost:3000/api/recipient/distribution/${ratingItem.distribution_id}/rate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating, feedback })
+        });
+        if (response.ok) {
+          setShowModal(false);
+          alert('Rating submitted!');
+          fetchDistributions();
+        }
+      } catch (error) {
+        console.error('Error submitting rating:', error);
+      }
+    }
+  };
+
+  if (loading) {
+    return React.createElement('div', { style: { textAlign: 'center', padding: '48px' } }, 'Loading...');
+  }
+
+  return React.createElement(
+    'div',
+    { style: { maxWidth: '1200px', margin: '0 auto' } },
+    React.createElement('h1', { style: { marginBottom: '24px' } }, 'Received Items'),
+    distributions.length > 0 ? React.createElement(
+      'div',
+      { style: { overflowX: 'auto' } },
+      React.createElement(
+        'table',
+        { style: { width: '100%', borderCollapse: 'collapse' } },
+        React.createElement(
+          'thead',
+          null,
+          React.createElement(
+            'tr',
+            { style: { borderBottom: '1px solid var(--color-card-border)' } },
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Distribution ID'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Item Name'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Received Date'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Quantity'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Rating'),
+            React.createElement('th', { style: { padding: '12px', textAlign: 'left', fontWeight: '600' } }, 'Action')
+          )
+        ),
+        React.createElement(
+          'tbody',
+          null,
+          distributions.map(item =>
+            React.createElement(
+              'tr',
+              { key: item.distribution_id, style: { borderBottom: '1px solid var(--color-card-border)' } },
+              React.createElement('td', { style: { padding: '12px' } }, item.distribution_id),
+              React.createElement('td', { style: { padding: '12px' } }, item.item_name),
+              React.createElement('td', { style: { padding: '12px' } }, new Date(item.distribution_date).toLocaleDateString()),
+              React.createElement('td', { style: { padding: '12px' } }, item.quantity),
+              React.createElement('td', { style: { padding: '12px' } },
+                item.rating ? React.createElement('span', null, '⭐ '.repeat(item.rating)) : React.createElement('span', { style: { color: 'var(--color-text-secondary)' } }, 'Not rated')
+              ),
+              React.createElement('td', { style: { padding: '12px' } },
+                !item.rating && React.createElement('button', { className: 'btn btn--sm btn--primary', onClick: () => { setRatingItem(item); setRating(5); setFeedback(''); setShowModal(true); } }, 'Rate')
+              )
+            )
+          )
+        )
+      )
+    ) : React.createElement(
+      'div',
+      { className: 'card', style: { padding: '48px', textAlign: 'center' } },
+      React.createElement('h2', { style: { marginBottom: '16px', color: 'var(--color-text-secondary)' } }, 'No Items Received Yet'),
+      React.createElement('p', { style: { color: 'var(--color-text-secondary)' } }, 'You haven\'t received any items yet. Once your requests are approved and items are distributed, they will appear here.')
+    ),
+    showModal && React.createElement(
+      'div',
+      { className: 'modal-overlay', onClick: () => setShowModal(false) },
+      React.createElement(
+        'div',
+        { className: 'modal', onClick: (e) => e.stopPropagation() },
+        React.createElement(
+          'div',
+          { className: 'modal-header' },
+          React.createElement('h2', { className: 'modal-title' }, 'Rate Item'),
+          React.createElement('button', { className: 'modal-close', onClick: () => setShowModal(false) }, '×')
+        ),
+        React.createElement(
+          'div',
+          { className: 'modal-body' },
+          React.createElement('p', { style: { marginBottom: '16px' } }, `Item: ${ratingItem?.item_name}`),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Rating'),
+            React.createElement(
+              'div',
+              { style: { display: 'flex', gap: '8px' } },
+              [1, 2, 3, 4, 5].map(star =>
+                React.createElement('button', {
+                  key: star,
+                  style: {
+                    fontSize: '32px',
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    opacity: star <= rating ? 1 : 0.3,
+                    transition: 'opacity 0.2s'
+                  },
+                  onClick: () => setRating(star)
+                }, '⭐')
+              )
+            )
+          ),
+          React.createElement(
+            'div',
+            { style: { marginBottom: '16px' } },
+            React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Feedback'),
+            React.createElement('textarea', { className: 'form-control', value: feedback, onChange: (e) => setFeedback(e.target.value), placeholder: 'Share your experience...', style: { minHeight: '100px' } })
+          )
+        ),
+        React.createElement(
+          'div',
+          { className: 'modal-footer' },
+          React.createElement('button', { className: 'btn btn--secondary', onClick: () => setShowModal(false) }, 'Cancel'),
+          React.createElement('button', { className: 'btn btn--primary', onClick: handleSubmitRating }, 'Submit Rating')
+        )
+      )
+    )
+  );
+}
+
+// ============= PROFILE SETTINGS =============
+function ProfileSettings() {
+  const { user, logout } = useContext(AuthContext);
+  const [editMode, setEditMode] = useState(false);
+  const [formData, setFormData] = useState({ name: user.name, email: user.email, phone: user.phone });
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const response = await fetch(`http://localhost:3000/api/recipient/${user.id}/profile`);
+        if (response.ok) {
+          const data = await response.json();
+          setProfile(data);
+          setFormData({
+            name: data.full_name,
+            email: data.phone,
+            phone: data.guardian_contact
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching profile:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchProfile();
+  }, [user.id]);
+
+  const handleSave = async () => {
+    try {
+      const response = await fetch(`http://localhost:3000/api/recipient/${user.id}/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: formData.name,
+          guardian_contact: formData.phone
+        })
+      });
+      if (response.ok) {
+        Object.assign(user, { name: formData.name, phone: formData.phone });
+        window.sessionUser = user;
+        setEditMode(false);
+        alert('Profile updated!');
+      }
+    } catch (error) {
+      console.error('Error updating profile:', error);
+      alert('Failed to update profile');
+    }
+  };
+
+  if (loading) {
+    return React.createElement('div', { style: { textAlign: 'center', padding: '48px' } }, 'Loading...');
+  }
+
+  return React.createElement(
+    'div',
+    { style: { maxWidth: '600px', margin: '0 auto' } },
+    React.createElement('h1', { style: { marginBottom: '24px' } }, 'Profile Settings'),
+    React.createElement(
+      'div',
+      { className: 'card', style: { padding: '24px', marginBottom: '24px' } },
+      React.createElement(
+        'div',
+        { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid var(--color-card-border)' } },
+        React.createElement('h2', { style: { margin: 0 } }, 'Personal Information'),
+        React.createElement('button', { className: 'btn btn--secondary', onClick: () => setEditMode(!editMode) }, editMode ? 'Cancel' : 'Edit')
+      ),
+      editMode ? React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(
+          'div',
+          { style: { marginBottom: '16px' } },
+          React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Name'),
+          React.createElement('input', { type: 'text', className: 'form-control', value: formData.name, onChange: (e) => setFormData({ ...formData, name: e.target.value }) })
+        ),
+        React.createElement(
+          'div',
+          { style: { marginBottom: '16px' } },
+          React.createElement('label', { style: { display: 'block', marginBottom: '8px', fontWeight: '500' } }, 'Guardian Contact'),
+          React.createElement('input', { type: 'tel', className: 'form-control', value: formData.phone, onChange: (e) => setFormData({ ...formData, phone: e.target.value }) })
+        ),
+        React.createElement('button', { className: 'btn btn--primary btn--full-width', onClick: handleSave }, 'Save Changes')
+      ) : React.createElement(
+        React.Fragment,
+        null,
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Name: '), profile?.full_name),
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Age: '), profile?.age),
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Gender: '), profile?.gender),
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Guardian: '), profile?.guardian_name),
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Guardian Contact: '), profile?.guardian_contact),
+        React.createElement('p', { style: { marginBottom: '12px' } }, React.createElement('strong', null, 'Address: '), profile?.address),
+        React.createElement('p', null, React.createElement('strong', null, 'Registration Date: '), profile ? new Date(profile.registration_date).toLocaleDateString() : '')
+      )
+    ),
+    React.createElement(
+      'div',
+      { style: { textAlign: 'center' } },
+      React.createElement('button', { className: 'btn btn--secondary btn--lg', onClick: logout }, 'Logout')
+    )
+  );
+}
+
+// ============= SIDEBAR COMPONENT =============
+function Sidebar({ currentPage, setCurrentPage, logout }) {
+  return React.createElement(
+    'aside',
+    { style: { width: '280px', backgroundColor: 'var(--color-surface)', borderRight: '1px solid var(--color-card-border)', padding: '24px', overflowY: 'auto', maxHeight: '100vh' } },
+    React.createElement('h2', { style: { margin: '0 0 24px 0', fontSize: '20px', color: 'var(--color-primary)' } }, 'Menu'),
+    React.createElement(
+      'nav',
+      { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+      ['dashboard', 'browse', 'requests', 'received', 'profile'].map(page =>
+        React.createElement(
+          'button',
+          {
+            key: page,
+            className: 'btn btn--secondary',
+            style: {
+              justifyContent: 'flex-start',
+              width: '100%',
+              backgroundColor: currentPage === page ? 'var(--color-primary)' : 'transparent',
+              color: currentPage === page ? 'white' : 'var(--color-text)'
+            },
+            onClick: () => setCurrentPage(page)
+          },
+          page === 'dashboard' && '📊 Dashboard',
+          page === 'browse' && '🛍️ Browse Items',
+          page === 'requests' && '📝 My Requests',
+          page === 'received' && '📦 Received Items',
+          page === 'profile' && '⚙️ Profile'
+        )
+      )
+    )
+  );
+}
+
+// ============= HEADER COMPONENT =============
+function Header({ toggleTheme, theme }) {
+  return React.createElement(
+    'header',
+    { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', borderBottom: '1px solid var(--color-card-border)', backgroundColor: 'var(--color-surface)' } },
+    React.createElement('h1', { style: { margin: 0, fontSize: '24px', color: 'var(--color-primary)' } }, 'Recipient Portal'),
+    React.createElement('button', { className: 'btn btn--secondary', onClick: toggleTheme }, theme === 'light' ? '🌙 Dark' : '☀️ Light')
+  );
+}
+
+// ============= APP INITIALIZATION =============
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(AuthProvider, null, React.createElement(RecipientPortal)));
